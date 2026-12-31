@@ -61,10 +61,10 @@ h2{font-size:21px;margin:2px 0 4px}.hint{color:var(--mut);font-size:14px;margin:
 .big{font-size:30px;font-weight:800;margin:4px 0 2px}.small{font-size:13.5px;color:var(--mut)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#12b76a;margin-right:6px}
 .led.rot180 .ledInner{transform:rotate(180deg)}
-.led{background:#0b0f14;border-radius:14px;padding:18px 14px;text-align:center;margin-bottom:12px}
+.led{background:#0b0f14;border-radius:14px;padding:12px 14px 10px;text-align:center;margin-bottom:12px}
 .led .t1{color:#fff;font-family:ui-monospace,monospace;font-weight:700;font-size:clamp(17px,5.4vw,26px);letter-spacing:2px}
 .led .t2{color:#ffd23f;font-family:ui-monospace,monospace;font-weight:700;font-size:clamp(15px,4.6vw,22px);letter-spacing:2px;margin-top:4px}
-.led .cap{color:#8fa3b5;font-size:12px;margin-top:10px}
+.led .cap{color:#aebfcf;font-size:12px;margin-top:6px}
 .train{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid var(--line);font-size:15px}
 .train:last-child{border:0}.train b{font-variant-numeric:tabular-nums}
 .badge{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:#e8f5f1;color:var(--ok)}

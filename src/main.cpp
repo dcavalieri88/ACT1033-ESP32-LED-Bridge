@@ -30,15 +30,15 @@
 #include <Matter.h>
 #endif
 
-// PannelloLED Bridge v0.3.3
+// PannelloLED Bridge v0.3.4
 // Freenove ESP32-S3-WROOM-1 N16R8 -> Wi-Fi/NTP/web + BLE iPixel + Govee H5075.
 // Rendering: framebuffer RGB 64x16 -> PNG RGBA compresso DEFLATE
 // (stesso formato di Android ARGB_8888) -> comando immagine tipo 2.
 
 #ifdef MATTER_EXPERIMENTAL
-static const char *FW_VERSION = "0.3.3-matter";
+static const char *FW_VERSION = "0.3.4-matter";
 #else
-static const char *FW_VERSION = "0.3.3";
+static const char *FW_VERSION = "0.3.4";
 #endif
 static const int PW = 64;
 static const int PH = 16;
