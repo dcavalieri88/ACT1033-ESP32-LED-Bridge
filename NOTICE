@@ -1,0 +1,19 @@
+Third-party components
+======================
+
+- esp-nimble-cpp, vendored under lib/esp-nimble-cpp for the Matter build.
+  See lib/esp-nimble-cpp/LICENSE, lib/esp-nimble-cpp/NOTICE and
+  lib/esp-nimble-cpp/UPSTREAM_COMMIT.txt. It remains under its own license.
+- PlatformIO, Arduino-ESP32, ESP-IDF, NimBLE-Arduino, ArduinoJson and
+  Matter/connectedhomeip components are fetched by the build system and
+  remain under their respective licenses.
+- Weather data: Open-Meteo. Train departures: RFI public departures board.
+  Respect the terms of those services.
+- iPixel protocol knowledge was reconstructed from public community projects
+  and verified on real hardware. See docs/PROTOCOLLO-IPIXEL.md for credits.
+  No third-party source code was copied into src/ or include/ beyond the
+  vendored esp-nimble-cpp noted above.
+
+B.K. Light, iPixel Color, Google Home, Matter and Govee are trademarks of
+their respective owners. This is an unofficial community project, not
+endorsed by those companies.
