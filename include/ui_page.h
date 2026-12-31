@@ -214,6 +214,27 @@ body.dirty body.dirty #tab-timer,body.dirty #tab-treni,body.dirty #tab-schermate
  #tab-schermate .card{padding:4px 14px;margin-bottom:8px}
  #tab-schermate .line{padding:9px 0}
  #tab-schermate .hint{margin:0}
+
+ /* Controlli smartphone: tutto visibile senza taglio, PC invariato */
+ #p-controlli .hint{font-size:13px;line-height:1.3;margin-bottom:7px}
+ #p-controlli .cols{gap:8px}
+ #p-controlli .card{padding:10px 12px}
+ #p-controlli .line{padding:6px 0;gap:10px}
+ #p-controlli .lab{font-size:15px;line-height:1.2}
+ #p-controlli .des{font-size:12.5px;line-height:1.25}
+ #p-controlli .switch{width:54px;height:38px}
+ #p-controlli .switch i{top:3px;bottom:3px}
+ #p-controlli .switch i:after{width:26px;height:26px;top:3px}
+ #p-controlli .switch input:checked+i:after{left:22px}
+ #p-controlli #rot180Btn{flex:none;white-space:nowrap;min-height:42px;padding:8px 11px;font-size:14px;border-radius:11px}
+ #p-controlli .orientHelp{font-size:12.5px;line-height:1.25;color:var(--mut);padding:3px 0 1px}
+ #p-controlli .briWrap{padding-top:6px!important}
+ #p-controlli .briWrap label.f{margin-bottom:1px}
+ #p-controlli input[type=range]{height:30px}
+ #p-controlli .quickCard label.f{margin-bottom:4px}
+ #p-controlli #quick{min-height:44px;padding:8px 11px}
+ #p-controlli .quickCard .row{margin-top:8px!important}
+ #p-controlli .quickCard .row button{min-height:46px;padding:8px 10px;font-size:14.5px}
 }
 @media(max-height:720px){
  .led{padding:12px 10px}.led .cap{margin-top:6px}
@@ -284,11 +305,11 @@ body.dirty body.dirty #tab-timer,body.dirty #tab-treni,body.dirty #tab-schermate
    <label class="switch"><input type="checkbox" id="pause"><i></i></label></div>
   <div class="line"><div><div class="lab">Orientamento pannello</div><div class="des" id="orientDes">Normale · presa USB a sinistra</div></div>
    <button type="button" class="btn" id="rot180Btn" aria-pressed="false">Ruota pannello 180°</button></div>
-  <div class="des" style="padding:4px 0 2px">Premi il bottone se giri fisicamente il pannello per spostare la presa USB da sinistra a destra o viceversa. Nessun sensore: scelta manuale salvata sul modulo.</div>
-  <div style="padding-top:12px"><label class="f">Luminosità · <span id="briVal">84%</span></label>
+  <div class="des orientHelp">Se giri il pannello per spostare la presa USB.</div>
+  <div class="briWrap" style="padding-top:12px"><label class="f">Luminosità · <span id="briVal">84%</span></label>
    <input type="range" id="bri" min="5" max="100" value="84"></div>
  </div>
- <div class="card"><label class="f">Testo rapido sul pannello</label>
+ <div class="card quickCard"><label class="f">Testo rapido sul pannello</label>
   <input type="text" id="quick" maxlength="40" placeholder="Esempio: Buon compleanno">
   <div class="row" style="margin-top:12px"><button class="btn" id="sendQuick">Mostra sul pannello</button>
   <button class="btn2" id="resume">Riprendi rotazione</button></div>
@@ -463,7 +484,7 @@ $('#power').onchange=async e=>{try{await post('/power?on='+(e.target.checked?'1'
 $('#pause').onchange=async e=>{try{await post(e.target.checked?'/pause':'/resume');toast(e.target.checked?'Rotazione in pausa':'Rotazione ripresa')}catch(x){toast('Comando non riuscito')}};
 let panelRotated=false;
 $('#rot180Btn').onclick=async()=>{let next=!panelRotated;try{await post('/orientation?degrees='+(next?'180':'0'));applyOrientation(next);toast(next?'Pannello ruotato 180°':'Orientamento normale')}catch(x){toast('Orientamento non salvato')}};
-function applyOrientation(r){panelRotated=!!r;let b=$('#rot180Btn');b.setAttribute('aria-pressed',r?'true':'false');b.textContent=r?'Ruota pannello 180° · attivo':'Ruota pannello 180°';$('#ledPreview').classList.toggle('rot180',!!r);$('#orientDes').textContent=r?'Ruotato 180° · presa USB a destra':'Normale · presa USB a sinistra'}
+function applyOrientation(r){panelRotated=!!r;let b=$('#rot180Btn');b.setAttribute('aria-pressed',r?'true':'false');b.textContent=r?'Ruota 180° · attivo':'Ruota pannello 180°';$('#ledPreview').classList.toggle('rot180',!!r);$('#orientDes').textContent=r?'Ruotato 180° · presa USB a destra':'Normale · presa USB a sinistra'}
 $('#bri').oninput=e=>$('#briVal').textContent=e.target.value+'%';
 $('#bri').onchange=async e=>{try{await post('/brightness?value='+e.target.value);toast('Luminosità '+e.target.value+'%')}catch(x){toast('Luminosità non impostata')}};
 $('#sendQuick').onclick=async()=>{let v=$('#quick').value.trim();if(!v)return toast('Scrivi prima un testo');
