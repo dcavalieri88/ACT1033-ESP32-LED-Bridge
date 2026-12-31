@@ -15,6 +15,7 @@ Firmware ESP32-S3 che rende autonomo un pannello LED Bluetooth **B.K. Light ACT1
 - Aggiornamento OTA con percentuale, fasi e conto alla rovescia riavvio
 - Google Home via Matter (sperimentale): accensione, luminosita, temperatura/umidita casa, interruttori Treni, Pausa, Notte
 - Ricerca reti Wi-Fi con scelta da elenco, fino a 5 reti note, access point di configurazione `PannelloLED-Setup`
+- Accesso web protetto da password: primo accesso imposta la password, sessione cookie HttpOnly SameSite 7 giorni, logout, uscita da tutti i dispositivi, cambio password, blocco temporaneo dopo tentativi errati
 
 ## Hardware
 
@@ -41,8 +42,25 @@ La prima installazione si fa via USB; gli aggiornamenti successivi via OTA dalla
 2. Collegati alla rete `PannelloLED-Setup` e apri `http://192.168.4.1`.
 3. Scegli la rete Wi-Fi di casa dall'elenco e salva.
 4. Ricollegati al Wi-Fi di casa e apri `http://pannelloled.local`.
+5. Al primo accesso crea subito la password del modulo (almeno 8 caratteri): protegge pagina, API, comandi, automazioni, rete, aggiornamenti OTA e codice Matter. Solo manifest e icona restano pubblici.
 
 Meteo e stazione treni di default sono un esempio italiano configurato nel codice: adatta coordinate e stazione in `src/main.cpp` alla tua citta.
+
+## Sicurezza e recupero password
+
+La password non e mai salvata in chiaro: in NVS restano solo sale casuale e hash SHA-256 iterato. La sessione usa cookie HttpOnly SameSite=Strict con scadenza 7 giorni; il riavvio del modulo invalida le sessioni. Cambio password e uscita da tutti i dispositivi sono in Sistema, Sicurezza. Dopo 5 tentativi errati l'accesso si blocca temporaneamente con attesa crescente.
+
+La pagina locale resta HTTP sulla rete di casa, non HTTPS: la password ferma chi e sulla rete ma non ha le credenziali, non cifra il traffico. Non esporre il modulo su Internet.
+
+Se dimentichi la password, recupero fisico con tre accensioni rapide:
+
+1. Spegni il modulo.
+2. Accendilo, conta circa 5 secondi, spegnilo.
+3. Accendilo di nuovo, conta circa 5 secondi, spegnilo.
+4. Accendilo la terza volta e lascialo acceso.
+5. Apri la pagina del modulo e imposta una nuova password al primo accesso.
+
+Il recupero cancella solo password e sessioni: Wi-Fi, impostazioni, automazioni e abbinamento Matter restano. Se durante la sequenza il modulo resta acceso piu di 20 secondi, il contatore si azzera e devi ricominciare. I riavvii software (OTA, cambio rete, pulsante riavvia) non contano. Chi ha accesso fisico al modulo puo fare questo recupero: e voluto, come il pulsante reset di un router.
 
 ## Google Home (Matter, sperimentale)
 

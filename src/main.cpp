@@ -21,19 +21,23 @@
 #include "automation_logic.h"
 #include "png_logic.h"
 #include "train_logic.h"
+#include "auth_logic.h"
+#include <SHA2Builder.h>
+#include <esp_random.h>
+#include <esp_system.h>
 #ifdef MATTER_EXPERIMENTAL
 #include <Matter.h>
 #endif
 
-// PannelloLED Bridge v0.3.1
+// PannelloLED Bridge v0.3.2
 // Freenove ESP32-S3-WROOM-1 N16R8 -> Wi-Fi/NTP/web + BLE iPixel + Govee H5075.
 // Rendering: framebuffer RGB 64x16 -> PNG RGBA compresso DEFLATE
 // (stesso formato di Android ARGB_8888) -> comando immagine tipo 2.
 
 #ifdef MATTER_EXPERIMENTAL
-static const char *FW_VERSION = "0.3.1-matter";
+static const char *FW_VERSION = "0.3.2-matter";
 #else
-static const char *FW_VERSION = "0.3.1";
+static const char *FW_VERSION = "0.3.2";
 #endif
 static const int PW = 64;
 static const int PH = 16;
@@ -62,6 +66,8 @@ uint32_t wifiScanCacheMs = 0;
 String wifiScanError;
 bool wifiScanBlePaused = false;
 uint32_t bootMs = 0;
+static bool authBootCounterPending=false;
+static void intentionalRestart(){prefs.begin("bridge",false);prefs.putBool("authIntentional",true);prefs.putUChar("authBootCount",0);prefs.end();ESP.restart();}
 uint32_t lastWifiCheckMs = 0;
 
 struct WeatherData {
@@ -903,7 +909,7 @@ static void setPanelError(const String &error) {
 }
 static uint32_t panelRetrySeed() {
   uint32_t seed = (uint32_t)panelAddress;
-  return seed ? seed : 0x9EFA6BF4u;
+  return seed ? seed : 0x12345678u;
 }
 static void schedulePanelRetry(bool countFailure) {
   if (countFailure && !panelFailureCountedForAttempt) {
@@ -1885,7 +1891,7 @@ static void matterTick() {
     prefs.begin("bridge", false); prefs.putBool("matterDone", true); prefs.end();
     Serial.println("[MATTER] commissioning completato: riavvio in modalita' normale");
     delay(1500);
-    ESP.restart();
+    intentionalRestart();
   }
   if (!matterStarted) return;
   if (matterPendingPower >= 0) {
@@ -1945,7 +1951,7 @@ static void matterStartIfNeeded() {
     // Fase 2: on-network, CHIPoBLE spento per lasciare il BLE al pannello.
     Matter.selectNetwork(MATTER_NETWORK_WIFI, true);
   }
-  Matter.setVendorName("Pannello LED Bridge");
+  Matter.setVendorName("ACT1033 ESP32 LED Bridge");
   Matter.setProductName("Pannello LED Bridge");
   Matter.setDeviceName("Pannello LED");
   Matter.setSoftwareVersionString(FW_VERSION);
@@ -2286,6 +2292,7 @@ async function fetchWithTimeout(url,options,timeout){
 async function pollOnce(){
  try{
   let r=await fetchWithTimeout('/api/status?ts='+Date.now(),{},2500);
+  if(r.status===401){location.assign('/login');return true}
   if(r.ok){let s=await r.json();successReturn(s.version);return true}
  }catch(e){}
  if(location.hostname!=='pannelloled.local'){
@@ -2358,13 +2365,200 @@ static String otaError;
 static const size_t OTA_MIN_SIZE = 100000;
 static const size_t OTA_MAX_SIZE = 3145728;
 
+
+// ---------- sicurezza accesso web ----------
+static const uint32_t AUTH_SESSION_MS = 7UL*24UL*60UL*60UL*1000UL;
+static const int AUTH_HASH_ITERATIONS = 20000;
+static bool authConfigured=false;
+static uint8_t authSalt[16]={0};
+static uint8_t authHash[32]={0};
+static uint32_t authFailures=0;
+static uint32_t authLockedUntilMs=0;
+struct AuthSession{uint8_t tokenHash[32];uint32_t expiresMs;bool used;};
+static AuthSession authSessions[8]={};
+static String authHex(const uint8_t*d,size_t n){static const char*h="0123456789abcdef";String o;o.reserve(n*2);for(size_t i=0;i<n;i++){o+=h[d[i]>>4];o+=h[d[i]&15];}return o;}
+static bool authFromHex(const String&s,uint8_t*d,size_t n){if(s.length()!=n*2)return false;auto v=[](char c)->int{if(c>='0'&&c<='9')return c-'0';if(c>='a'&&c<='f')return c-'a'+10;if(c>='A'&&c<='F')return c-'A'+10;return -1;};for(size_t i=0;i<n;i++){int a=v(s[i*2]),b=v(s[i*2+1]);if(a<0||b<0)return false;d[i]=(a<<4)|b;}return true;}
+static void authSha256(const uint8_t*d,size_t n,uint8_t out[32]){SHA256Builder h;h.begin();h.add(d,n);h.calculate();h.getBytes(out);}
+static void authDerive(const String&password,const uint8_t salt[16],uint8_t out[32]){
+  SHA256Builder h;h.begin();h.add(salt,16);h.add((const uint8_t*)password.c_str(),password.length());h.calculate();h.getBytes(out);
+  for(int i=1;i<AUTH_HASH_ITERATIONS;i++){uint8_t buf[48];memcpy(buf,out,32);memcpy(buf+32,salt,16);authSha256(buf,sizeof(buf),out);}
+}
+static void authLoad(){
+  prefs.begin("bridge",true);
+  String salt=prefs.getString("authSalt",""),hash=prefs.getString("authHash","");
+  prefs.end();
+  authConfigured=authFromHex(salt,authSalt,16)&&authFromHex(hash,authHash,32);
+}
+static bool authSavePassword(const String&password){
+  if(!authPasswordValid(password.length()))return false;
+  esp_fill_random(authSalt,sizeof(authSalt));
+  authDerive(password,authSalt,authHash);
+  prefs.begin("bridge",false);
+  prefs.putString("authSalt",authHex(authSalt,16));
+  prefs.putString("authHash",authHex(authHash,32));
+  prefs.end();authConfigured=true;authFailures=0;authLockedUntilMs=0;return true;
+}
+static bool authVerifyPassword(const String&password){
+  if(!authConfigured||!authPasswordValid(password.length()))return false;
+  uint8_t candidate[32];authDerive(password,authSalt,candidate);
+  return authConstantEqual(candidate,authHash,32);
+}
+static String authCookieToken(){
+  String cookie=server.header("Cookie");int pos=cookie.indexOf("pl_session=");
+  if(pos<0)return "";pos+=11;int end=cookie.indexOf(';',pos);
+  String token=end<0?cookie.substring(pos):cookie.substring(pos,end);token.trim();return token;
+}
+static int authSessionIndex(){
+  String token=authCookieToken();if(token.length()!=64)return -1;
+  uint8_t raw[32],hash[32];if(!authFromHex(token,raw,32))return -1;authSha256(raw,32,hash);
+  uint32_t now=millis();
+  for(int i=0;i<8;i++)if(authSessions[i].used&&authSessionValid(now,authSessions[i].expiresMs)&&authConstantEqual(hash,authSessions[i].tokenHash,32))return i;
+  return -1;
+}
+static bool authIsLoggedIn(){return authConfigured&&authSessionIndex()>=0;}
+static String authCreateSession(){
+  uint8_t raw[32];esp_fill_random(raw,sizeof(raw));
+  int slot=0;uint32_t oldest=UINT32_MAX;
+  for(int i=0;i<8;i++){if(!authSessions[i].used||!authSessionValid(millis(),authSessions[i].expiresMs)){slot=i;break;}if((int32_t)(authSessions[i].expiresMs-oldest)<0){oldest=authSessions[i].expiresMs;slot=i;}}
+  authSha256(raw,32,authSessions[slot].tokenHash);
+  authSessions[slot].expiresMs=millis()+AUTH_SESSION_MS;authSessions[slot].used=true;
+  return authHex(raw,32);
+}
+static void authSetSessionCookie(const String&token){
+  server.sendHeader("Set-Cookie","pl_session="+token+"; Path=/; Max-Age=604800; HttpOnly; SameSite=Strict");
+}
+static void authClearCookie(){server.sendHeader("Set-Cookie","pl_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict");}
+static bool authSameOrigin(){
+  String origin=server.header("Origin");if(!origin.length())return true;
+  String host=server.header("Host");
+  return origin=="http://"+host||origin=="https://"+host;
+}
+static bool authRequire(bool api=false){
+  if(authIsLoggedIn()&&(api||server.method()!=HTTP_POST||authSameOrigin()))return true;
+  if(api||server.method()==HTTP_POST){server.sendHeader("Cache-Control","no-store");server.send(401,"application/json","{\"ok\":false,\"error\":\"Accesso richiesto\",\"login\":\"/login\"}");}
+  else{server.sendHeader("Location","/login",true);server.sendHeader("Cache-Control","no-store");server.send(302,"text/plain","");}
+  return false;
+}
+static bool authRegisterFailure(){
+  authFailures++;uint32_t lock=authLockoutMs(authFailures);
+  if(lock)authLockedUntilMs=millis()+lock;
+  return lock>0;
+}
+static void authSendJson(bool ok,const String&error="",int code=200){
+  JsonDocument doc;doc["ok"]=ok;if(error.length())doc["error"]=error;
+  String out;serializeJson(doc,out);server.sendHeader("Cache-Control","no-store");server.send(code,"application/json",out);
+}
+static const char LOGIN_HTML[] PROGMEM = R"LOGIN(
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#eef3f7"><title>Pannello LED · Accesso</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.webp">
+<style>*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:18px;background:#eef3f7;color:#14202e;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}.card{width:min(430px,100%);background:#fff;border:1px solid #dde6ee;border-radius:22px;padding:28px;box-shadow:0 12px 36px rgba(20,32,46,.12);text-align:center}img{width:92px;height:92px;border-radius:22px;object-fit:cover}h1{margin:14px 0 6px;font-size:28px}p{color:#5c6b7a;line-height:1.45}label{display:block;text-align:left;font-weight:700;margin:16px 0 7px}input{width:100%;min-height:54px;border:1.5px solid #c6d3df;border-radius:13px;padding:12px;font:inherit;font-size:16px}button{width:100%;min-height:56px;margin-top:18px;border:0;border-radius:13px;background:#0b7a6e;color:#fff;font:inherit;font-weight:800;cursor:pointer}.err{display:none;background:#fdeceb;color:#b42318;border-radius:12px;padding:12px;margin-top:14px;font-weight:650}.hint{font-size:13px}@media(max-width:480px){.card{padding:22px 18px}}</style></head>
+<body><main class="card"><img src="/icon.webp" alt="Icona Pannello LED"><h1 id="title">Pannello LED</h1><p id="intro">Inserisci la password per accedere.</p>
+<form id="form"><label for="password" id="lab1">Password</label><input id="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required autofocus>
+<div id="confirmBox" style="display:none"><label for="confirm">Ripeti la nuova password</label><input id="confirm" type="password" autocomplete="new-password" minlength="8" maxlength="128"></div>
+<button id="submit" type="submit">Accedi</button><div class="err" id="error" role="alert"></div></form>
+<p class="hint" id="hint">La sessione resta attiva 7 giorni su questo dispositivo.</p></main>
+<script>
+let setup=false;const $=s=>document.querySelector(s);
+async function init(){try{let r=await fetch('/api/auth-state',{cache:'no-store'});let s=await r.json();setup=!s.configured;
+if(setup){$('#title').textContent='Primo accesso';$('#intro').textContent='Crea la password che proteggerà pagina, comandi e aggiornamenti.';$('#lab1').textContent='Nuova password, almeno 8 caratteri';$('#password').autocomplete='new-password';$('#confirmBox').style.display='';$('#confirm').required=true;$('#submit').textContent='Crea password e accedi';$('#hint').textContent='Conservala: senza password servirà il recupero fisico con tre riavvii rapidi.'}
+if(s.authenticated)location.replace('/');}catch(e){}}
+$('#form').onsubmit=async e=>{e.preventDefault();let err=$('#error');err.style.display='none';
+if(setup&&$('#password').value!==$('#confirm').value){err.textContent='Le due password non coincidono.';err.style.display='';return}
+let body='password='+encodeURIComponent($('#password').value);
+let r=await fetch(setup?'/setup-password':'/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
+let j={};try{j=await r.json()}catch(x){}
+if(r.ok&&j.ok)location.replace('/');else{err.textContent=j.error||'Accesso non riuscito.';err.style.display='';$('#password').select()}};
+init();
+</script></body></html>)LOGIN";
+static void authBootRecoveryCheck(){
+  prefs.begin("bridge",false);
+  bool intentional=prefs.getBool("authIntentional",false);
+  uint8_t previous=prefs.getUChar("authBootCount",0);
+  AuthBootDecision decision=authBootDecision(previous,intentional);
+  prefs.putBool("authIntentional",false);
+  if(decision.resetPassword){
+    prefs.remove("authSalt");prefs.remove("authHash");prefs.putUChar("authBootCount",0);
+    Serial.println("[AUTH] recupero fisico: password cancellata, impostazioni conservate");
+  }else{
+    prefs.putUChar("authBootCount",decision.nextCounter);
+    authBootCounterPending=decision.nextCounter>0;
+  }
+  prefs.end();
+}
+static void authBootStableTick(){
+  if(authBootCounterPending&&authBootStable(millis()-bootMs)){
+    prefs.begin("bridge",false);prefs.putUChar("authBootCount",0);prefs.end();
+    authBootCounterPending=false;
+  }
+}
+
 static void setupWeb() {
-  server.on("/", HTTP_GET, []() { server.sendHeader("Cache-Control", "no-store"); server.send_P(200, "text/html", PAGE_HTML); });
+  static const char *headers[]={"Cookie","Origin","Host"};
+  server.collectHeaders(headers,3);
+  server.on("/login",HTTP_GET,[](){
+    if(authIsLoggedIn()){server.sendHeader("Location","/",true);server.send(302,"text/plain","");return;}
+    server.sendHeader("Cache-Control","no-store");server.send_P(200,"text/html",LOGIN_HTML);
+  });
+  server.on("/api/auth-state",HTTP_GET,[](){
+    JsonDocument doc;doc["configured"]=authConfigured;doc["authenticated"]=authIsLoggedIn();
+    String out;serializeJson(doc,out);server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",out);
+  });
+  server.on("/setup-password",HTTP_POST,[](){
+    if(!authSameOrigin()){authSendJson(false,"Richiesta non valida.",403);return;}
+    if(authConfigured){authSendJson(false,"Password già impostata.",409);return;}
+    String password=server.arg("password");
+    if(!authPasswordValid(password.length())){authSendJson(false,"La password deve avere almeno 8 caratteri.",400);return;}
+    if(!authSavePassword(password)){authSendJson(false,"Password non salvata.",500);return;}
+    authSetSessionCookie(authCreateSession());authSendJson(true);
+  });
+  server.on("/login",HTTP_POST,[](){
+    if(!authSameOrigin()){authSendJson(false,"Richiesta non valida.",403);return;}
+    if(!authConfigured){authSendJson(false,"Prima imposta la password.",409);return;}
+    uint32_t now=millis();
+    if(authLocked(now,authLockedUntilMs)){
+      uint32_t sec=(authLockedUntilMs-now+999)/1000;
+      server.sendHeader("Retry-After",String(sec));
+      authSendJson(false,"Troppi tentativi. Riprova tra "+String(sec)+" secondi.",429);return;
+    }
+    if(!authVerifyPassword(server.arg("password"))){
+      bool locked=authRegisterFailure();
+      delay(350);
+      if(locked){uint32_t sec=(authLockedUntilMs-millis()+999)/1000;server.sendHeader("Retry-After",String(sec));authSendJson(false,"Troppi tentativi. Riprova tra "+String(sec)+" secondi.",429);}
+      else authSendJson(false,"Password non corretta.",401);
+      return;
+    }
+    authFailures=0;authLockedUntilMs=0;
+    authSetSessionCookie(authCreateSession());authSendJson(true);
+  });
+  server.on("/logout",HTTP_POST,[](){
+    if(!authRequire(true))return;
+    int i=authSessionIndex();if(i>=0)authSessions[i].used=false;
+    authClearCookie();authSendJson(true);
+  });
+  server.on("/logout-all",HTTP_POST,[](){
+    if(!authRequire(true))return;
+    for(auto &session:authSessions)session.used=false;
+    authClearCookie();authSendJson(true);
+  });
+  server.on("/change-password",HTTP_POST,[](){
+    if(!authRequire(true))return;
+    String current=server.arg("current"),next=server.arg("next");
+    uint32_t nowMs=millis();
+    if(authLocked(nowMs,authLockedUntilMs)){uint32_t sec=(authLockedUntilMs-nowMs+999)/1000;server.sendHeader("Retry-After",String(sec));authSendJson(false,"Troppi tentativi. Riprova tra "+String(sec)+" secondi.",429);return;}
+    if(!authVerifyPassword(current)){authRegisterFailure();delay(350);authSendJson(false,"Password attuale non corretta.",401);return;}
+    if(!authPasswordValid(next.length())){authSendJson(false,"La nuova password deve avere almeno 8 caratteri.",400);return;}
+    int keep=authSessionIndex();
+    if(!authSavePassword(next)){authSendJson(false,"Password non salvata.",500);return;}
+    for(int i=0;i<8;i++)if(i!=keep)authSessions[i].used=false;
+    authFailures=0;authLockedUntilMs=0;
+    authSendJson(true);
+  });
+  server.on("/", HTTP_GET, []() { if(!authRequire())return; server.sendHeader("Cache-Control", "no-store"); server.send_P(200, "text/html", PAGE_HTML); });
   server.on("/manifest.webmanifest", HTTP_GET, []() { server.send_P(200, "application/manifest+json", MANIFEST_JSON); });
   server.on("/icon.webp", HTTP_GET, []() { server.sendHeader("Cache-Control", "public, max-age=86400"); server.send_P(200, "image/webp", (const char *)ICON_WEBP, ICON_WEBP_LEN); });
-  server.on("/reboot", HTTP_POST, []() { server.send(200, "application/json", "{\"ok\":true}"); delay(500); ESP.restart(); });
-  server.on("/api/status", HTTP_GET, []() { server.send(200, "application/json", statusJson()); });
-  server.on("/api/wifi-scan", HTTP_GET, []() {
+  server.on("/reboot", HTTP_POST, []() { if(!authRequire(true))return; server.send(200, "application/json", "{\"ok\":true}"); delay(500); intentionalRestart(); });
+  server.on("/api/status", HTTP_GET, []() { if(!authRequire(true))return; server.send(200, "application/json", statusJson()); });
+  server.on("/api/wifi-scan", HTTP_GET, []() { if(!authRequire(true))return;
     bool force = server.arg("refresh") == "1";
     pollWifiScan();
     requestWifiScan(force);
@@ -2394,7 +2588,7 @@ static void setupWeb() {
     server.sendHeader("Cache-Control", "no-store");
     server.send(200, "application/json", out);
   });
-  server.on("/wifi", HTTP_POST, []() {
+  server.on("/wifi", HTTP_POST, []() { if(!authRequire(true))return;
     String ssid = server.arg("ssid");
     String pass = server.arg("password");
     // Niente trim: spazi e caratteri speciali possono far parte dell'SSID.
@@ -2416,9 +2610,9 @@ static void setupWeb() {
       "ricomparirà <b>PannelloLED-Setup</b> senza cancellare le reti salvate.</p>";
     server.send(200, "text/html", page);
     delay(800);
-    ESP.restart();
+    intentionalRestart();
   });
-  server.on("/wifi-delete", HTTP_POST, []() {
+  server.on("/wifi-delete", HTTP_POST, []() { if(!authRequire(true))return;
     bool restart = false;
     if (server.arg("all") == "1") {
       knownNetworkCount = 0;
@@ -2434,9 +2628,9 @@ static void setupWeb() {
       deleteKnownNetwork(index);
     }
     server.send(200, "application/json", "{\"ok\":true}");
-    if (restart) { delay(500); ESP.restart(); }
+    if (restart) { delay(500); intentionalRestart(); }
   });
-  server.on("/text", HTTP_POST, []() {
+  server.on("/text", HTTP_POST, []() { if(!authRequire(true))return;
     String requested = server.arg("text");
     requested.trim();
     if (!requested.length()) {
@@ -2452,17 +2646,17 @@ static void setupWeb() {
     if (quickActive && panelConnected && panelOn) { screenQuick(0); sendFramebuffer(); }
     server.send(200, "application/json", "{\"ok\":true}");
   });
-  server.on("/brightness", HTTP_POST, []() {
+  server.on("/brightness", HTTP_POST, []() { if(!authRequire(true))return;
     brightnessVal = constrain(server.arg("value").toInt(), 1, 100);
     prefs.begin("bridge", false); prefs.putInt("bright", brightnessVal); prefs.end();
     if (panelConnected) sendPanelCommand({5,0,4,0x80,(uint8_t)brightnessVal});
     server.send(200, "application/json", "{\"ok\":true}");
   });
-  server.on("/power", HTTP_POST, []() {
+  server.on("/power", HTTP_POST, []() { if(!authRequire(true))return;
     manualPanelPower(server.arg("on") != "0");
     server.send(200, "application/json", "{\"ok\":true}");
   });
-  server.on("/automations", HTTP_POST, []() {
+  server.on("/automations", HTTP_POST, []() { if(!authRequire(true))return;
     auto parseTime = [](const String &v, int &mins) {
       int hh = 0, mm = 0;
       if (!parseTimeCell(v, hh, mm)) return false;
@@ -2519,37 +2713,37 @@ static void setupWeb() {
     forceRedraw();
     server.send(200, "application/json", "{\"ok\":true}");
   });
-  server.on("/pause", HTTP_POST, []() {
+  server.on("/pause", HTTP_POST, []() { if(!authRequire(true))return;
     rotationPaused = true;
     server.send(200, "application/json", "{\"ok\":true}");
   });
-  server.on("/resume", HTTP_POST, []() {
+  server.on("/resume", HTTP_POST, []() { if(!authRequire(true))return;
     rotationPaused = false;
     quickActive = false;
     forceRedraw();
     server.send(200, "application/json", "{\"ok\":true}");
   });
 #ifdef MATTER_EXPERIMENTAL
-  server.on("/matter-reset", HTTP_POST, []() {
+  server.on("/matter-reset", HTTP_POST, []() { if(!authRequire(true))return;
     prefs.begin("bridge", false); prefs.putBool("matterDone", false); prefs.end();
     if (matterStarted) Matter.decommission();
     server.send(200, "application/json", "{\"ok\":true}");
     delay(800);
-    ESP.restart();
+    intentionalRestart();
   });
 #endif
-  server.on("/reset-wifi", HTTP_POST, []() {
+  server.on("/reset-wifi", HTTP_POST, []() { if(!authRequire(true))return;
     knownNetworkCount = 0;
     saveKnownNetworks();
     server.send(200, "application/json", "{\"ok\":true}");
     delay(500);
-    ESP.restart();
+    intentionalRestart();
   });
-  server.on("/update", HTTP_GET, []() {
+  server.on("/update", HTTP_GET, []() { if(!authRequire())return;
     server.sendHeader("Cache-Control", "no-store");
     server.send_P(200, "text/html", UPDATE_HTML);
   });
-  server.on("/update", HTTP_POST, []() {
+  server.on("/update", HTTP_POST, []() { if(!authRequire(true))return;
     bool ok = otaFileValid && otaError.length() == 0 && !Update.hasError() && Update.isFinished();
     if (!ok && otaError.length() == 0) otaError = "Nessun file firmware valido ricevuto.";
     JsonDocument doc;
@@ -2563,7 +2757,7 @@ static void setupWeb() {
     server.send(ok ? 200 : 400, "application/json", out);
     if (ok) {
       delay(1200);
-      ESP.restart();
+      intentionalRestart();
     } else {
       rotationPaused = false;
       forceRedraw();
@@ -2571,6 +2765,7 @@ static void setupWeb() {
   }, []() {
     HTTPUpload &up = server.upload();
     if (up.status == UPLOAD_FILE_START) {
+      if(!authIsLoggedIn()||!authSameOrigin()){otaFileValid=false;otaBytes=0;otaError="Accesso richiesto.";return;}
       rotationPaused = true;
       otaFileValid = false;
       otaBytes = 0;
@@ -2617,7 +2812,7 @@ static void setupWeb() {
   });
   server.onNotFound([]() {
     if (setupMode) {
-      server.sendHeader("Location", "http://192.168.4.1/", true);
+      server.sendHeader("Location", authIsLoggedIn()?"http://192.168.4.1/":"http://192.168.4.1/login", true);
       server.send(302, "text/plain", "");
     } else {
       server.send(404, "text/plain", "Non trovato");
@@ -2644,6 +2839,8 @@ void setup() {
   delay(300);
   bootMs = millis();
   Serial.printf("\nPannelloLED Bridge %s\n", FW_VERSION);
+  authBootRecoveryCheck();
+  authLoad();
   loadKnownNetworks();
   loadAutomations();
   prefs.begin("bridge", true);
@@ -2737,6 +2934,7 @@ void setup() {
 }
 
 void loop() {
+  authBootStableTick();
   if (setupMode) dnsServer.processNextRequest();
   server.handleClient();
 

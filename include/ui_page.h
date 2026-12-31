@@ -193,8 +193,8 @@ section.page>*{flex:none;min-height:0}
 #tab-wifi>.card:first-child{flex:none}
 #tab-wifi>.card:last-child{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-bottom:12px;margin-bottom:0}
 #tab-bt>.card{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-bottom:12px;margin-bottom:0}
-#tab-ota,#tab-app,#tab-tec{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:2px 2px 12px}
-body.dirty body.dirty #tab-timer,body.dirty #tab-treni,body.dirty #tab-schermate,body.dirty #tab-wifi>.card:last-child,body.dirty #tab-bt>.card,body.dirty #tab-ota,body.dirty #tab-app,body.dirty #tab-tec{padding-bottom:84px}
+#tab-ota,#tab-app,#tab-tec,#tab-sic{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:2px 2px 12px}
+body.dirty body.dirty #tab-timer,body.dirty #tab-treni,body.dirty #tab-schermate,body.dirty #tab-wifi>.card:last-child,body.dirty #tab-bt>.card,body.dirty #tab-ota,body.dirty #tab-app,body.dirty #tab-tec,body.dirty #tab-sic{padding-bottom:84px}
 /* Smartphone: compattazione leggera, solo quanto basta per Stato e Controlli interi */
 @media(max-width:639px){
  .layout{padding-top:10px;padding-bottom:8px}
@@ -334,7 +334,7 @@ body.dirty body.dirty #tab-timer,body.dirty #tab-treni,body.dirty #tab-schermate
 <!-- SISTEMA -->
 <section class="page" id="p-sistema">
  <h2>Sistema</h2><p class="hint">Aggiornamento firmware e diagnostica.</p>
- <div class="seg" id="sisSeg"><button class="on" data-t="ota">Aggiornamento</button><button data-t="app">Web app</button><button data-t="tec">Tecnico</button></div>
+ <div class="seg" id="sisSeg"><button class="on" data-t="ota">Aggiornamento</button><button data-t="app">Web app</button><button data-t="tec">Tecnico</button><button data-t="sic">Sicurezza</button></div>
  <div id="tab-ota">
   <div class="card" id="otaStart">
    <div class="line"><div><div class="lab">Firmware attuale</div><div class="des">Versione <span id="fwVer2">0.2.2</span> · tutto funzionante</div></div><span class="pill">ok</span></div>
@@ -388,6 +388,23 @@ body.dirty body.dirty #tab-timer,body.dirty #tab-treni,body.dirty #tab-schermate
    <button class="btnDanger" id="reboot">Riavvia modulo</button></div><div id="matterBox" style="margin-top:14px"></div><div class="row" style="margin-top:12px"><button class="btn2" id="resetWifi">Reset Wi-Fi salvate</button><a class="btn2" href="/update" style="display:grid;place-items:center;text-decoration:none;color:var(--ink);border-radius:12px;font-weight:700">Pagina OTA classica</a></div>
   </div>
  </div>
+
+ <div id="tab-sic" style="display:none">
+  <div class="card"><b>Password di accesso</b>
+   <p class="small">Protegge pagina, comandi, automazioni, rete, aggiornamento firmware e codice Google Home. La sessione dura 7 giorni su ogni dispositivo.</p>
+   <label class="f">Password attuale</label><input id="pwCurrent" type="password" autocomplete="current-password" maxlength="128">
+   <label class="f" style="margin-top:12px">Nuova password, almeno 8 caratteri</label><input id="pwNext" type="password" autocomplete="new-password" minlength="8" maxlength="128">
+   <label class="f" style="margin-top:12px">Ripeti nuova password</label><input id="pwConfirm" type="password" autocomplete="new-password" minlength="8" maxlength="128">
+   <button class="btn" id="changePassword" style="width:100%;margin-top:16px">Cambia password</button>
+   <p class="small">Cambiandola, gli altri dispositivi vengono disconnessi. Questo resta collegato.</p>
+  </div>
+  <div class="card"><b>Sessioni</b>
+   <div class="row" style="margin-top:12px"><button class="btn2" id="logout">Esci da questo dispositivo</button><button class="btnDanger" id="logoutAll">Esci da tutti i dispositivi</button></div>
+  </div>
+  <div class="card"><b>Password dimenticata</b>
+   <p class="small">Recupero fisico: spegni il modulo. Accendilo, conta circa 5 secondi e spegnilo. Ripeti per la seconda accensione. Alla terza accensione lascialo acceso: la password e le sessioni vengono cancellate, mentre Wi-Fi, automazioni e Google Home restano. Poi apri la pagina e imposta una nuova password. Se lo lasci acceso più di 20 secondi, il conteggio si azzera.</p>
+  </div>
+ </div>
 </section>
 
 </main></div>
@@ -408,10 +425,10 @@ $('#burgerBtn').onclick=()=>openDrawer(true);$('#closeBtn').onclick=()=>openDraw
 addEventListener('keydown',e=>{if(e.key==='Escape')openDrawer(false)});addEventListener('resize',()=>{if(innerWidth>=1024)openDrawer(false)});
 function go(p){$$('.page').forEach(s=>s.classList.toggle('on',s.id==='p-'+p));$$('#drawerNav button').forEach(b=>b.classList.toggle('on',b.dataset.p===p));openDrawer(false)}
 $$('#drawerNav button').forEach(b=>b.onclick=()=>go(b.dataset.p));
-function seg(id){const el=$(id);el.querySelectorAll('button').forEach(b=>b.onclick=()=>{el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));['timer','treni','schermate','wifi','bt','ota','app','tec'].forEach(t=>{const n=$('#tab-'+t);if(n&&n.parentElement.contains(el))n.style.display=t===b.dataset.t?'':'none'})})}
+function seg(id){const el=$(id);el.querySelectorAll('button').forEach(b=>b.onclick=()=>{el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));['timer','treni','schermate','wifi','bt','ota','app','tec','sic'].forEach(t=>{const n=$('#tab-'+t);if(n&&n.parentElement.contains(el))n.style.display=t===b.dataset.t?'':'none'})})}
 seg('#autoSeg');seg('#reteSeg');seg('#sisSeg');
 if(window.visualViewport){const kb=()=>{const v=visualViewport;document.documentElement.style.setProperty('--kb',Math.max(0,innerHeight-v.height-v.offsetTop)+'px')};visualViewport.addEventListener('resize',kb);visualViewport.addEventListener('scroll',kb);kb()}
-async function post(u,body){let r=await fetch(u,{method:'POST',headers:body?{'Content-Type':'application/x-www-form-urlencoded'}:{},body:body||''});if(!r.ok)throw new Error('HTTP '+r.status);return r}
+async function post(u,body){let r=await fetch(u,{method:'POST',headers:body?{'Content-Type':'application/x-www-form-urlencoded'}:{},body:body||''});if(r.status===401){location.replace('/login');throw new Error('Accesso richiesto')}if(!r.ok){let j={};try{j=await r.clone().json()}catch(e){}throw new Error(j.error||('HTTP '+r.status))}return r}
 function markDirty(){dirty=true;$('#savebar').classList.add('on');document.body.classList.add('dirty')}
 function clearDirty(){dirty=false;$('#savebar').classList.remove('on');document.body.classList.remove('dirty')}
 /* automazioni */
@@ -496,7 +513,7 @@ let box=$('#matterBox');if(!m){box.innerHTML='';return}
 box.innerHTML=`<div class="line"><div><div class="lab">Google Home · Matter</div><div class="des">${m.commissioned?'Abbinato'+(m.online?' e online':''):'In attesa di abbinamento dal Nest Hub'}${!m.commissioned&&m.pairingCode?'<br>Codice abbinamento: <b style="font-size:18px">'+esc(m.pairingCode)+'</b>':''}</div></div>${!m.commissioned&&m.qrUrl?`<a class="btn2" style="display:grid;place-items:center;text-decoration:none;color:var(--ink);border-radius:12px;font-weight:700;padding:0 14px;min-height:48px" target="_blank" rel="noopener" href="${esc(m.qrUrl)}">QR</a>`:''}</div><button class="btn2" id="matterReset" style="margin-top:10px">Riavvia abbinamento Matter</button>`;
 $('#matterReset').onclick=async()=>{if(!confirm('Riavviare abbinamento Matter? Il modulo si riavvia in fase di pairing e il pannello resta fermo finché non completi Google Home o ricarichi il firmware.'))return;try{await post('/matter-reset');toast('Riavvio in fase abbinamento')}catch(e){toast('Comando non riuscito')}}}
 async function load(){if(scanActive)return;let ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),4500);
-try{let r=await fetch('/api/status?ts='+Date.now(),{cache:'no-store',signal:ctl.signal});if(!r.ok)throw new Error('HTTP '+r.status);let s=await r.json();lastOk=Date.now();$('#age').textContent='ora';$('#statusError').style.display='none';
+try{let r=await fetch('/api/status?ts='+Date.now(),{cache:'no-store',signal:ctl.signal});if(r.status===401){location.replace('/login');return}if(!r.ok)throw new Error('HTTP '+r.status);let s=await r.json();lastOk=Date.now();$('#age').textContent='ora';$('#statusError').style.display='none';
 try{render(s)}catch(e){$('#statusError').style.display='';$('#statusError').textContent='Dati ricevuti dal modulo, ma una sezione non si è aggiornata: '+e.message+'. Gli altri dati restano validi.'}
 }catch(e){let sec=lastOk?Math.round((Date.now()-lastOk)/1000):null;$('#age').textContent=sec==null?'mai':'da '+sec+' s';
 $('#statusError').style.display='';$('#statusError').textContent='Modulo non raggiungibile in questo momento'+(sec!=null?', mostro gli ultimi dati di '+sec+' s fa':'')+'. Controlla Wi-Fi e alimentazione, riprovo da solo ogni 5 secondi.'}
@@ -525,6 +542,14 @@ if(!confirm('Salvare la rete '+ssid+' e riavviare il modulo?'))return;
 try{await post('/wifi','ssid='+encodeURIComponent(ssid)+'&password='+encodeURIComponent($('#wifiPass').value));toast('Rete salvata, modulo in riavvio')}catch(e){toast('Salvataggio non riuscito')}};
 /* tecnico */
 $('#copyDiag').onclick=async()=>{try{await navigator.clipboard.writeText($('#diag').textContent);toast('Diagnostica copiata')}catch(e){toast('Copia non consentita dal browser')}};
+
+$('#changePassword').onclick=async()=>{let cur=$('#pwCurrent').value,next=$('#pwNext').value;
+if(next.length<8)return toast('Nuova password: almeno 8 caratteri');
+if(next!==$('#pwConfirm').value)return toast('Le nuove password non coincidono');
+try{await post('/change-password','current='+encodeURIComponent(cur)+'&next='+encodeURIComponent(next));
+$('#pwCurrent').value=$('#pwNext').value=$('#pwConfirm').value='';toast('Password cambiata, altri dispositivi disconnessi')}catch(e){toast(e.message||'Cambio password non riuscito')}};
+$('#logout').onclick=async()=>{try{await post('/logout')}catch(e){}location.replace('/login')};
+$('#logoutAll').onclick=async()=>{if(!confirm('Disconnettere tutti i dispositivi?'))return;try{await post('/logout-all')}catch(e){}location.replace('/login')};
 $('#reboot').onclick=async()=>{if(!confirm('Riavviare il modulo?'))return;try{await post('/reboot');toast('Modulo in riavvio')}catch(e){toast('Riavvio non riuscito')}};
 $('#resetWifi').onclick=async()=>{if(!confirm('Cancellare tutte le reti Wi-Fi salvate e riavviare in configurazione?'))return;try{await post('/reset-wifi');toast('Reset Wi-Fi, modulo in riavvio')}catch(e){toast('Reset non riuscito')}};
 /* web app */
@@ -552,8 +577,8 @@ function rebootWait(){phase(3);$('#otaPct').style.display='none';$('#otaBar').pa
 let s=20;$('#otaCount').textContent=s;let started=Date.now();
 let cd=setInterval(async()=>{s=Math.max(0,20-Math.floor((Date.now()-started)/1000));$('#otaCount').textContent=s;
 if(Date.now()-started>6000){try{let ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),2000);let r=await fetch('/api/status?ts='+Date.now(),{cache:'no-store',signal:ctl.signal});clearTimeout(t);
-if(r.ok){let st=await r.json();clearInterval(cd);phase(4);$('#otaRun').style.display='none';$('#otaDone').style.display='';$('#otaDoneText').textContent='Firmware '+st.version+' attivo · modulo tornato online.';load();return}}catch(e){}}
-if(s<=0){clearInterval(cd);$('#otaPhaseLab').textContent='Attesa ritorno online';$('#otaCount').textContent='…';let poll=setInterval(async()=>{try{let r=await fetch('/api/status?ts='+Date.now(),{cache:'no-store'});if(r.ok){clearInterval(poll);phase(4);$('#otaRun').style.display='none';$('#otaDone').style.display='';load()}}catch(e){}},3000)}},1000)}
+if(r.status===401){clearInterval(cd);location.replace('/login');return}if(r.ok){let st=await r.json();clearInterval(cd);phase(4);$('#otaRun').style.display='none';$('#otaDone').style.display='';$('#otaDoneText').textContent='Firmware '+st.version+' attivo · modulo tornato online.';load();return}}catch(e){}}
+if(s<=0){clearInterval(cd);$('#otaPhaseLab').textContent='Attesa ritorno online';$('#otaCount').textContent='…';let poll=setInterval(async()=>{try{let r=await fetch('/api/status?ts='+Date.now(),{cache:'no-store'});if(r.status===401){clearInterval(poll);location.replace('/login');return}if(r.ok){clearInterval(poll);phase(4);$('#otaRun').style.display='none';$('#otaDone').style.display='';load()}}catch(e){}},3000)}},1000)}
 xhr.open('POST','/update');xhr.send(form)};
 $('#otaHome').onclick=()=>go('stato');
 load();setInterval(load,5000);
