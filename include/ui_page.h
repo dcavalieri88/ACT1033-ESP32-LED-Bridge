@@ -60,6 +60,7 @@ h2{font-size:21px;margin:2px 0 4px}.hint{color:var(--mut);font-size:14px;margin:
 .k{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
 .big{font-size:30px;font-weight:800;margin:4px 0 2px}.small{font-size:13.5px;color:var(--mut)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#12b76a;margin-right:6px}
+.led.rot180 .ledInner{transform:rotate(180deg)}
 .led{background:#0b0f14;border-radius:14px;padding:18px 14px;text-align:center;margin-bottom:12px}
 .led .t1{color:#fff;font-family:ui-monospace,monospace;font-weight:700;font-size:clamp(17px,5.4vw,26px);letter-spacing:2px}
 .led .t2{color:#ffd23f;font-family:ui-monospace,monospace;font-weight:700;font-size:clamp(15px,4.6vw,22px);letter-spacing:2px;margin-top:4px}
@@ -262,8 +263,8 @@ body.dirty body.dirty #tab-timer,body.dirty #tab-treni,body.dirty #tab-schermate
 <!-- STATO -->
 <section class="page on" id="p-stato">
  <h2>Stato</h2><p class="hint">Tutto a colpo d'occhio. Aggiornato <span id="age">ora</span>.</p>
- <div class="led"><div class="t1" id="led1">ROGOREDO B1</div><div class="t2" id="led2">07:45 OK</div>
- <div class="cap" id="ledCap">Rotazione attiva</div></div>
+ <div class="led" id="ledPreview"><div class="ledInner"><div class="t1" id="led1">ROGOREDO B1</div><div class="t2" id="led2">07:45 OK</div>
+ </div><div class="cap" id="ledCap">Rotazione attiva</div></div>
  <div class="grid">
   <div class="card"><div class="k">Casa · Govee</div><div class="big" id="homeTemp">…</div><div class="small" id="homeDet">In attesa del termometro</div></div>
   <div class="card"><div class="k">Meteo Vigevano</div><div class="big" id="wxTemp">…</div><div class="small" id="wxDet">In attesa meteo</div></div>
@@ -281,6 +282,9 @@ body.dirty body.dirty #tab-timer,body.dirty #tab-treni,body.dirty #tab-schermate
    <label class="switch"><input type="checkbox" id="power" checked><i></i></label></div>
   <div class="line"><div><div class="lab">Pausa rotazione</div><div class="des">Ferma la schermata corrente</div></div>
    <label class="switch"><input type="checkbox" id="pause"><i></i></label></div>
+  <div class="line"><div><div class="lab">Orientamento pannello</div><div class="des" id="orientDes">Normale · presa USB a sinistra</div></div>
+   <button type="button" class="btn" id="rot180Btn" aria-pressed="false">Ruota pannello 180°</button></div>
+  <div class="des" style="padding:4px 0 2px">Premi il bottone se giri fisicamente il pannello per spostare la presa USB da sinistra a destra o viceversa. Nessun sensore: scelta manuale salvata sul modulo.</div>
   <div style="padding-top:12px"><label class="f">Luminosità · <span id="briVal">84%</span></label>
    <input type="range" id="bri" min="5" max="100" value="84"></div>
  </div>
@@ -457,6 +461,9 @@ $('#discardBtn').onclick=()=>{clearDirty();autoRendered=false;if(S)renderAutomat
 /* controlli */
 $('#power').onchange=async e=>{try{await post('/power?on='+(e.target.checked?'1':'0'));toast(e.target.checked?'Pannello acceso':'Pannello spento');setTimeout(load,400)}catch(x){toast('Comando non riuscito')}};
 $('#pause').onchange=async e=>{try{await post(e.target.checked?'/pause':'/resume');toast(e.target.checked?'Rotazione in pausa':'Rotazione ripresa')}catch(x){toast('Comando non riuscito')}};
+let panelRotated=false;
+$('#rot180Btn').onclick=async()=>{let next=!panelRotated;try{await post('/orientation?degrees='+(next?'180':'0'));applyOrientation(next);toast(next?'Pannello ruotato 180°':'Orientamento normale')}catch(x){toast('Orientamento non salvato')}};
+function applyOrientation(r){panelRotated=!!r;let b=$('#rot180Btn');b.setAttribute('aria-pressed',r?'true':'false');b.textContent=r?'Ruota pannello 180° · attivo':'Ruota pannello 180°';$('#ledPreview').classList.toggle('rot180',!!r);$('#orientDes').textContent=r?'Ruotato 180° · presa USB a destra':'Normale · presa USB a sinistra'}
 $('#bri').oninput=e=>$('#briVal').textContent=e.target.value+'%';
 $('#bri').onchange=async e=>{try{await post('/brightness?value='+e.target.value);toast('Luminosità '+e.target.value+'%')}catch(x){toast('Luminosità non impostata')}};
 $('#sendQuick').onclick=async()=>{let v=$('#quick').value.trim();if(!v)return toast('Scrivi prima un testo');
@@ -485,7 +492,7 @@ if(s.quickText){$('#led1').textContent=s.quickText.toUpperCase().slice(0,18);$('
 else if(list.length){let t=list[0];$('#led1').textContent=(t.destination.toUpperCase().replace('MILANO ','')+' B'+(t.platform||'')).slice(0,18);$('#led2').textContent=t.time+' '+(t.cancelled?'SOPPR':t.delay>0?'+'+t.delay+'MIN':'OK')}
 else{$('#led1').textContent=(s.time||'PANNELLO LED').slice(11,16)||'PANNELLO LED';$('#led2').textContent=''}
 $('#ledCap').textContent=(s.paused?'Rotazione in pausa':'Rotazione attiva')+(tr.window?' · treni in fascia':' · treni fuori fascia')+(s.time?' · '+s.time:'');
-$('#power').checked=!!s.panelOn;$('#pause').checked=!!s.paused&&!s.quickText;
+applyOrientation(!!s.panelRotated180||s.orientation===180);$('#power').checked=!!s.panelOn;$('#pause').checked=!!s.paused&&!s.quickText;
 $('#powerDes').textContent=(s.panelOn?'Acceso':'Spento')+(au.panelOverride?' · override manuale':au.panelTimerEnabled?' · temporizzatore':' · manuale');
 if(document.activeElement!==$('#bri')){$('#bri').value=s.brightness;$('#briVal').textContent=s.brightness+'%'}
 renderAutomations(s);renderWifiCurrent(s);renderBle(s);renderDiag(s);

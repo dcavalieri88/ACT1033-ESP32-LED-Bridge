@@ -15,6 +15,7 @@ Firmware ESP32-S3 che rende autonomo un pannello LED Bluetooth **B.K. Light ACT1
 - Aggiornamento OTA con percentuale, fasi e conto alla rovescia riavvio
 - Google Home via Matter (sperimentale): accensione, luminosita, temperatura/umidita casa, interruttori Treni, Pausa, Notte
 - Ricerca reti Wi-Fi con scelta da elenco, fino a 5 reti note, access point di configurazione `PannelloLED-Setup`
+- Bottone **Ruota pannello 180°** in Controlli: ruota tutte le schermate se il pannello viene girato per spostare la presa USB, scelta salvata sul modulo, anteprima Stato ribaltata. Nessun sensore automatico: ACT1033 e scheda Freenove ESP32-S3 usata non hanno accelerometro/giroscopio documentati; possibile futuro sensore esterno di inclinazione fissato al pannello
 - Accesso web protetto da password: primo accesso imposta la password, sessione cookie HttpOnly SameSite 7 giorni, logout, uscita da tutti i dispositivi, cambio password, blocco temporaneo dopo tentativi errati
 
 ## Hardware

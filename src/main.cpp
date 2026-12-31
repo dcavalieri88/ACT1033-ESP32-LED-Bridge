@@ -22,6 +22,7 @@
 #include "png_logic.h"
 #include "train_logic.h"
 #include "auth_logic.h"
+#include "orientation_logic.h"
 #include <SHA2Builder.h>
 #include <esp_random.h>
 #include <esp_system.h>
@@ -29,15 +30,15 @@
 #include <Matter.h>
 #endif
 
-// PannelloLED Bridge v0.3.2
+// PannelloLED Bridge v0.3.3
 // Freenove ESP32-S3-WROOM-1 N16R8 -> Wi-Fi/NTP/web + BLE iPixel + Govee H5075.
 // Rendering: framebuffer RGB 64x16 -> PNG RGBA compresso DEFLATE
 // (stesso formato di Android ARGB_8888) -> comando immagine tipo 2.
 
 #ifdef MATTER_EXPERIMENTAL
-static const char *FW_VERSION = "0.3.2-matter";
+static const char *FW_VERSION = "0.3.3-matter";
 #else
-static const char *FW_VERSION = "0.3.2";
+static const char *FW_VERSION = "0.3.3";
 #endif
 static const int PW = 64;
 static const int PH = 16;
@@ -773,6 +774,7 @@ static bool rotationPaused = false;
 static bool matterTrainsForce = false;  // solo Matter: mostra treni fuori fascia
 static bool panelOn = true;
 static int brightnessVal = 60;
+static bool panelRotated180 = false;  // presa USB sul lato opposto
 static void forceRedraw();
 static void screenQuick(int offset) {
   fbClear();
@@ -788,7 +790,13 @@ static void screenQuick(int offset) {
 // immagine mai mostrati. Ora DEFLATE reale, frame di poche centinaia
 // di byte come l'app Android verificata sul pannello.
 static std::vector<uint8_t> encodePng() {
-  return encodePngRgba(&fb[0][0][0], PW, PH);
+  // Unica rotazione, all'uscita: tutto il rendering resta logico normale.
+  // Nessun comando orientamento nativo iPixel (non verificato su ACT1033):
+  // testo rapido e schermate sono framebuffer, quindi ruotano pixel-perfect.
+  if (!panelRotated180) return encodePngRgba(&fb[0][0][0], PW, PH);
+  static uint8_t rotated[PH][PW][3];
+  rotateRgb180(&fb[0][0][0], &rotated[0][0][0], PW, PH);
+  return encodePngRgba(&rotated[0][0][0], PW, PH);
 }
 
 // ---------- BLE pannello + Govee ----------
@@ -909,7 +917,7 @@ static void setPanelError(const String &error) {
 }
 static uint32_t panelRetrySeed() {
   uint32_t seed = (uint32_t)panelAddress;
-  return seed ? seed : 0x12345678u;
+  return seed ? seed : 0x9EFA6BF4u;
 }
 static void schedulePanelRetry(bool countFailure) {
   if (countFailure && !panelFailureCountedForAttempt) {
@@ -2101,6 +2109,8 @@ static String statusJson() {
   }
   doc["panelOn"] = panelOn;
   doc["brightness"] = brightnessVal;
+  doc["orientation"] = panelRotated180 ? 180 : 0;
+  doc["panelRotated180"] = panelRotated180;
   doc["paused"] = rotationPaused || quickActive;
   doc["quickText"] = quickActive ? quickText : "";
   JsonObject w = doc["weather"].to<JsonObject>();
@@ -2652,6 +2662,18 @@ static void setupWeb() {
     if (panelConnected) sendPanelCommand({5,0,4,0x80,(uint8_t)brightnessVal});
     server.send(200, "application/json", "{\"ok\":true}");
   });
+  server.on("/orientation", HTTP_POST, []() { if(!authRequire(true))return;
+    int degrees = server.arg("degrees").toInt();
+    if (!orientationDegreesValid(degrees)) {
+      server.send(400, "application/json", "{\"ok\":false,\"error\":\"orientamento non valido\"}");
+      return;
+    }
+    panelRotated180 = degrees == 180;
+    prefs.begin("bridge", false); prefs.putBool("rot180", panelRotated180); prefs.end();
+    if (quickActive && panelConnected && panelOn) { screenQuick(quickOffset); sendFramebuffer(); }
+    else forceRedraw();
+    server.send(200, "application/json", panelRotated180 ? "{\"ok\":true,\"orientation\":180}" : "{\"ok\":true,\"orientation\":0}");
+  });
   server.on("/power", HTTP_POST, []() { if(!authRequire(true))return;
     manualPanelPower(server.arg("on") != "0");
     server.send(200, "application/json", "{\"ok\":true}");
@@ -2846,6 +2868,7 @@ void setup() {
   prefs.begin("bridge", true);
   brightnessVal = prefs.getInt("bright", 60);
   panelOn = prefs.getBool("panelOn", true);
+  panelRotated180 = prefs.getBool("rot180", false);
   prefs.end();
 
   bleDevicesMutex = xSemaphoreCreateMutex();
